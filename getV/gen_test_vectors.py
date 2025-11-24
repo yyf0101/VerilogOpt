@@ -55,7 +55,7 @@ def gen_preamble(mode):
     preamble = np.tile(pattern, reps)
     return preamble
 
-def gen_mode_vectors(mode, num_symbols=64):
+def gen_mode_vectors(mode, num_symbols=64, num_antennas=4):
     if mode == "LTE":
         fft_len = 2048
         mod_func = qpsk_mod
@@ -71,42 +71,41 @@ def gen_mode_vectors(mode, num_symbols=64):
     else:
         raise ValueError("Unknown mode")
 
-    # Generate Preamble
-    preamble = gen_preamble(mode)
-    
-    # Generate Data
-    bits = np.random.randint(0, 2, num_symbols * bits_per_sym)
-    data_symbols = mod_func(bits)
-    
-    # Combine: [Silence/Noise] + [Preamble] + [Data]
-    # Add some silence at the beginning to test detection
-    silence = np.zeros(20, dtype=complex)
-    
-    full_sequence = np.concatenate([silence, preamble, data_symbols])
-
-    # Scale to fixed point (16-bit)
-    # Normalize first to avoid overflow if QAM16
-    max_val = np.max(np.abs(full_sequence))
-    if max_val > 0:
-        full_sequence = full_sequence / max_val
-        
-    symbols_re = np.clip(np.round(full_sequence.real * 10000), -32768, 32767).astype(np.int16)
-    symbols_im = np.clip(np.round(full_sequence.imag * 10000), -32768, 32767).astype(np.int16)
-
-    # Save file
-    # Save to ../sim/ folder relative to this script if possible, or just current dir
-    # The script is in getV/
-    # We want files in sim/
     output_dir = "../sim"
     if not os.path.exists(output_dir):
-        output_dir = "." # Fallback
+        output_dir = "." 
+
+    for ant in range(num_antennas):
+        # Generate Preamble (Same for all antennas for sync, or could be orthogonal)
+        # For simplicity, we use same preamble to verify sync combining
+        preamble = gen_preamble(mode)
         
-    filename = os.path.join(output_dir, f"{mode}_symbols.txt")
-    
-    with open(filename, "w") as f:
-        for re, im in zip(symbols_re, symbols_im):
-            f.write(f"{re} {im}\n")
-    print(f"{mode} test vectors generated: {filename}")
+        # Generate Data (Different for each antenna - Spatial Multiplexing)
+        bits = np.random.randint(0, 2, num_symbols * bits_per_sym)
+        data_symbols = mod_func(bits)
+        
+        # Combine: [Silence] + [Preamble] + [Data]
+        silence = np.zeros(20, dtype=complex)
+        full_sequence = np.concatenate([silence, preamble, data_symbols])
+
+        # Add some random noise/phase rotation per antenna to simulate channel
+        phase_noise = np.exp(1j * np.random.uniform(0, 2*np.pi))
+        # full_sequence = full_sequence * phase_noise # Keep simple for now, perfect channel
+        
+        # Scale
+        max_val = np.max(np.abs(full_sequence))
+        if max_val > 0:
+            full_sequence = full_sequence / max_val
+            
+        symbols_re = np.clip(np.round(full_sequence.real * 10000), -32768, 32767).astype(np.int16)
+        symbols_im = np.clip(np.round(full_sequence.imag * 10000), -32768, 32767).astype(np.int16)
+
+        filename = os.path.join(output_dir, f"{mode}_ant{ant}.txt")
+        
+        with open(filename, "w") as f:
+            for re, im in zip(symbols_re, symbols_im):
+                f.write(f"{re} {im}\n")
+        print(f"{mode} Ant{ant} generated: {filename}")
 
 if __name__ == "__main__":
     gen_mode_vectors("LTE")

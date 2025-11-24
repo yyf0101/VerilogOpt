@@ -7,7 +7,10 @@ module sync_detect(
     input  wire din_valid,
     input  wire [11:0] fft_len,
     output reg  sync_found,
-    output reg  [15:0] freq_offset
+    output reg  [15:0] freq_offset,
+    // Export energies for multi-antenna combining
+    output wire [63:0] corr_energy_out,
+    output wire [63:0] total_energy_out
 );
 
     // Determine delay D based on fft_len
@@ -55,49 +58,58 @@ module sync_detect(
     // Magnitude Squared Calculation for Detection
     wire [63:0] mag_sq_corr = sum_prod_re*sum_prod_re + sum_prod_im*sum_prod_im;
     wire [63:0] mag_sq_energy = sum_energy * sum_energy;
-    
+
+    assign corr_energy_out  = mag_sq_corr;
+    assign total_energy_out = mag_sq_energy;
+
     integer i;
 
     always @(posedge clk or posedge rst) begin
         if (rst) begin
-            wr_ptr <= 0;
-            sum_prod_re <= 0;
-            sum_prod_im <= 0;
-            sum_energy <= 0;
-            sync_found <= 0;
-            freq_offset <= 0;
+            wr_ptr       <= 0;
+            sum_prod_re  <= 0;
+            sum_prod_im  <= 0;
+            sum_energy   <= 0;
+            sync_found   <= 0;
+            freq_offset  <= 0;
             for(i=0; i<128; i=i+1) begin
-                buf_re[i] <= 0; buf_im[i] <= 0;
+                buf_re[i]      <= 0; buf_im[i]      <= 0;
                 prod_re_buf[i] <= 0; prod_im_buf[i] <= 0;
-                energy_buf[i] <= 0;
+                energy_buf[i]  <= 0;
             end
         end else if (din_valid) begin
-            // 1. Store new input
+            // 1. Store new sample
             buf_re[wr_ptr] <= din_re;
             buf_im[wr_ptr] <= din_im;
-            
-            // 2. Store products
+
+            // 2. Store instantaneous products
             prod_re_buf[wr_ptr] <= prod_re;
             prod_im_buf[wr_ptr] <= prod_im;
             energy_buf[wr_ptr]  <= energy_term;
-            
-            // 3. Update Moving Sums
-            sum_prod_re <= sum_prod_re + {{16{prod_re[31]}}, prod_re} - {{16{prod_re_delayed[31]}}, prod_re_delayed};
-            sum_prod_im <= sum_prod_im + {{16{prod_im[31]}}, prod_im} - {{16{prod_im_delayed[31]}}, prod_im_delayed};
-            sum_energy  <= sum_energy  + {{16{energy_term[31]}}, energy_term} - {{16{energy_delayed[31]}}, energy_delayed};
-            
-            // 4. Detection Logic
-            if (sum_energy > 1000000) begin 
-                if (mag_sq_corr > (mag_sq_energy >> 1)) begin 
-                    sync_found <= 1;
+
+            // 3. Update sliding sums with sign-extension to 48 bits
+            sum_prod_re <= sum_prod_re
+                           + {{16{prod_re[31]}}, prod_re}
+                           - {{16{prod_re_delayed[31]}}, prod_re_delayed};
+            sum_prod_im <= sum_prod_im
+                           + {{16{prod_im[31]}}, prod_im}
+                           - {{16{prod_im_delayed[31]}}, prod_im_delayed};
+            sum_energy  <= sum_energy
+                           + {{16{energy_term[31]}}, energy_term}
+                           - {{16{energy_delayed[31]}}, energy_delayed};
+
+            // 4. Local detection (optional if using external combining)
+            if (sum_energy > 48'd1000000) begin
+                if (mag_sq_corr > (mag_sq_energy >> 1)) begin
+                    sync_found <= 1'b1;
                 end else begin
-                    sync_found <= 0;
+                    sync_found <= 1'b0;
                 end
             end else begin
-                sync_found <= 0;
+                sync_found <= 1'b0;
             end
-            
-            wr_ptr <= wr_ptr + 1;
+
+            wr_ptr <= wr_ptr + 1'b1;
         end
     end
 endmodule

@@ -25,10 +25,14 @@ int main(int argc, char **argv) {
     tfp->open("wave.vcd");
     vluint64_t sim_time = 0;
 
-    // 加载三种模式的符号
-    auto lte_syms = load_symbols("LTE_symbols.txt");
-    auto nr_syms  = load_symbols("NR_symbols.txt");
-    auto wifi_syms= load_symbols("WiFi_symbols.txt");
+    // 加载三种模式的符号 (4 Antennas)
+    std::vector<std::vector<std::pair<int16_t,int16_t>>> lte_syms(4), nr_syms(4), wifi_syms(4);
+    
+    for(int i=0; i<4; i++) {
+        lte_syms[i] = load_symbols("LTE_ant" + std::to_string(i) + ".txt");
+        nr_syms[i]  = load_symbols("NR_ant" + std::to_string(i) + ".txt");
+        wifi_syms[i]= load_symbols("WiFi_ant" + std::to_string(i) + ".txt");
+    }
 
     size_t idx = 0;
     auto current_syms = lte_syms;
@@ -56,15 +60,19 @@ int main(int argc, char **argv) {
                 std::cout << "Switching to WiFi at time " << sim_time << std::endl;
             }
 
-            if (idx < current_syms.size()) {
-                top->din_re = current_syms[idx].first;
-                top->din_im = current_syms[idx].second;
+            if (idx < current_syms[0].size()) {
+                top->din_re_0 = current_syms[0][idx].first; top->din_im_0 = current_syms[0][idx].second;
+                top->din_re_1 = current_syms[1][idx].first; top->din_im_1 = current_syms[1][idx].second;
+                top->din_re_2 = current_syms[2][idx].first; top->din_im_2 = current_syms[2][idx].second;
+                top->din_re_3 = current_syms[3][idx].first; top->din_im_3 = current_syms[3][idx].second;
                 top->din_valid = 1;
                 idx++;
             } else {
                 top->din_valid = 0;
-                top->din_re = 0;
-                top->din_im = 0;
+                top->din_re_0 = 0; top->din_im_0 = 0;
+                top->din_re_1 = 0; top->din_im_1 = 0;
+                top->din_re_2 = 0; top->din_im_2 = 0;
+                top->din_re_3 = 0; top->din_im_3 = 0;
             }
         } else {
             top->clk = 1;
@@ -73,19 +81,14 @@ int main(int argc, char **argv) {
         top->eval();
         tfp->dump(sim_time); // 每个时间步dump
 
-        if (top->clk == 1 && top->bits_valid) {
+        if (top->clk == 1 && top->bits_valid_0) {
              std::cout << "Time: " << sim_time
                        << " Mode: " << (int)top->mode_sel
-                       << " Bits: " << (int)top->bits_out << std::endl;
+                       << " Bits0: " << (int)top->bits_out_0 
+                       << " Bits1: " << (int)top->bits_out_1
+                       << " Bits2: " << (int)top->bits_out_2
+                       << " Bits3: " << (int)top->bits_out_3 << std::endl;
         }
-        
-        // Check for sync found
-        // Accessing internal signals in Verilator requires public or accessing via scope, 
-        // but here we only have ports. 
-        // Let's just rely on bits_valid which implies sync was found (in current logic? No).
-        // In current logic, demapper depends on sym_valid.
-        // In multi_standard_rx.v: .sym_valid(sync_found)
-        // So if bits_valid is high, sync was found.
         
         sim_time++;
     }
